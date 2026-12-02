@@ -253,5 +253,33 @@ class TestMenu(unittest.TestCase):
         self.assertIn("Head movement: C-LOOK", text)
 
 
+class TestExtras(unittest.TestCase):
+    def test_online_matches_offline_when_all_arrive_at_zero(self):
+        from modules import disk_extra as dx
+        timed = [(r, 0) for r in Q]
+        for r in dx.compare_online(timed, 53, 200):
+            self.assertEqual(r.movement, disk.schedule_disk(r.algo, Q, 53, 200).total, r.algo)
+            self.assertEqual(len(r.served), len(Q))
+
+    def test_fairness_and_models(self):
+        from modules import disk_extra as dx
+        f = dx.fairness("FCFS", Q, 53, 200)
+        self.assertEqual(f.worst, 640)
+        self.assertTrue(0 < f.jain <= 1)
+        self.assertEqual(dx.seek_time(0, "realistic"), 0)
+        self.assertGreater(dx.seek_time(100, "realistic"), dx.seek_time(4, "realistic"))
+        with self.assertRaises(ValidationError):
+            dx.seek_time(5, "bogus")
+        with self.assertRaises(ValidationError):
+            dx.parse_timed(Q, "1 2 x", 200)
+
+    def test_export(self):
+        import json
+        from modules import disk_extra as dx
+        with tempfile.TemporaryDirectory() as d:
+            path = dx.export_json(os.path.join(d, "r.json"), Q, 53, 200)
+            self.assertEqual(len(json.load(open(path))["results"]), 6)
+
+
 if __name__ == "__main__":
     unittest.main()

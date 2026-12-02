@@ -2,7 +2,7 @@
  Disk Scheduling Simulator
  Nikhil Sharma | Roll No 2401010084 | B.Tech CSE (Core), Section C
 ==========================================================================
-Demo run started 2026-11-25 11:33:06
+Demo run started 2026-12-02 09:41:19
 
 Textbook check: queue 98 183 37 122 14 124 65 67, head 53 (expected SCAN = 331)
 -------------------------------------------------------------------------------
@@ -223,40 +223,40 @@ Files written
 Bash integration: system snapshot (sysinfo.sh)
 ----------------------------------------------
 
-=== System snapshot (2026-11-25 11:33:08) ===
+=== System snapshot (2026-12-02 09:41:21) ===
 OS            : Darwin 24.0.0 (arm64)
 CPU cores     : 8
 Total memory  : 8192 MB
-Disk (/)      : 228Gi total, 9.9Gi used, 6.7Gi free (60% used)
-Process count : 528
+Disk (/)      : 228Gi total, 9.9Gi used, 12Gi free (47% used)
+Process count : 569
 Top 5 processes by CPU%:
   PID        %CPU   %MEM  COMMAND
-  3640       97.5    0.9  Python
-  607        14.7    0.4  fileproviderd
-  383        13.3    0.6  WindowServer
-  3637        9.6    1.2  Google Chrome Helper (Aperitif Renderer)
-  860         5.3    3.8  Google Chrome
+  5110       96.1    0.8  Python
+  377        16.6    0.5  WindowServer
+  824        11.3    3.0  Google Chrome
+  617        10.5    0.3  fileproviderd
+  539        10.4    0.4  mds_stores
 
 Bash integration: log summary (log_summary.sh)
 ----------------------------------------------
 
 === Log summary: /Users/nikhilsharma/Documents/oslabb/osrm/logs/osrm.log ===
-Total records : 70
+Total records : 114
 
 By level:
-  INFO       70
+  INFO       114
 
 By module:
-  bashtools    6
-  disk         50
-  main         2
-  reporting    12
+  bashtools    9
+  disk         81
+  main         6
+  reporting    18
 
 Level x module:
-  bashtools INFO         6
-  disk INFO              50
-  main INFO              2
-  reporting INFO         12
+  bashtools INFO         9
+  disk INFO              81
+  main INFO              6
+  reporting INFO         18
 
 Last 5 WARNING/ERROR records:
 

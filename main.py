@@ -11,7 +11,7 @@ import sys
 import time
 
 from modules import AUTHOR, BASE_DIR, DATA_DIR, OUTPUT_DIR, ensure_dirs
-from modules import bashtools, disk, reporting as rp
+from modules import bashtools, disk, disk_extra as dx, reporting as rp
 from modules.logger import get_logger, log_path
 from modules.validation import (ValidationError, load_json, parse_float, parse_int,
                                 validate_disk)
@@ -313,7 +313,40 @@ def build_parser():
     g.add_argument("--seed")
     g.add_argument("--size", default="200", help="disk size (default 200)")
     g.add_argument("--out", help="output JSON path")
+    f = sub.add_parser("fairness", help="per-request waiting time, std-dev and Jain fairness index")
+    add_problem_args(f)
+    f.add_argument("--model", default="linear", choices=dx.SEEK_MODELS, help="seek-time model")
+    o = sub.add_parser("online", help="timed-arrival simulation (requests arrive over time)")
+    add_problem_args(o)
+    o.add_argument("--arrivals", help="arrival tick per request, e.g. '0 5 10 20' (default: random)")
+    o.add_argument("--seed", help="seed for random arrivals")
+    x = sub.add_parser("export", help="save all results (paths, totals, fairness) to JSON")
+    add_problem_args(x)
+    x.add_argument("--model", default="linear", choices=dx.SEEK_MODELS)
+    x.add_argument("--out", default=os.path.join(OUTPUT_DIR, "disk_results.json"))
     return ap
+
+
+def show_fairness(requests, head, size, direction, model):
+    rows = [(f.algo, "%.1f" % f.total_ms, "%.1f" % f.mean, "%.1f" % f.worst, "%.1f" % f.stdev, "%.3f" % f.jain)
+            for f in dx.compare_fairness(requests, head, size, direction, model)]
+    out(rp.heading("Fairness (%s seek model, all requests queued at t=0)" % model))
+    out(rp.table(["Algorithm", "Total ms", "Mean wait", "Max wait", "Std dev", "Jain index"], rows, "lrrrrr"))
+    out("Max wait shows starvation risk; Jain index closer to 1.0 means more even waits.")
+
+
+def show_online(a):
+    reqs, head, size, direction = resolve_problem(a)
+    if a.arrivals is not None:
+        timed = dx.parse_timed(reqs, a.arrivals, size)
+    else:
+        seed = parse_int(a.seed, "Seed", 0) if a.seed is not None else 1
+        timed = dx.random_arrivals(len(reqs), size, seed=seed)
+        out("Random arrivals (seed %d): %s" % (seed, ", ".join("%d@t%d" % c for c in timed)))
+    out(rp.heading("Online simulation (1 cylinder per tick, head=%d)" % head))
+    rows = [(r.algo, r.movement, r.end_time, "%.1f" % r.mean_wait, r.max_wait, "%.2f" % r.throughput)
+            for r in dx.compare_online(timed, head, size, direction)]
+    out(rp.table(["Algorithm", "Movement", "Finish tick", "Mean wait", "Max wait", "Req/100 ticks"], rows, "lrrrrr"))
 
 
 def dispatch(args):
@@ -331,6 +364,13 @@ def dispatch(args):
     elif cmd == "analyze":
         seek = parse_float(args.seek_ms, "Seek ms per cylinder", 0)
         run_analysis(resolve_problem(args), seek_ms=seek, trials=parse_int(args.trials, "Trials", 1, 100000))
+    elif cmd == "fairness":
+        show_fairness(*resolve_problem(args), args.model)
+    elif cmd == "online":
+        show_online(args)
+    elif cmd == "export":
+        path = dx.export_json(args.out, *resolve_problem(args), model=args.model)
+        out("Results saved to %s" % rel(path))
     elif cmd == "gen":
         path = bashtools.gen_requests(args.count, args.seed, args.out, args.size)
         out("Workload saved to %s" % rel(path))

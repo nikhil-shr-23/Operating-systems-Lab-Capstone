@@ -20,6 +20,17 @@ called from Python through `subprocess`.
 Conventions: SCAN/C-SCAN go to the physical disk edge before turning, LOOK/C-LOOK only to the last
 request, and the C-SCAN/C-LOOK return jump **is counted** as head movement.
 
+## Extra features
+
+```bash
+python3 main.py fairness [--model realistic]   # per-request wait, max wait (starvation), std-dev, Jain index
+python3 main.py online --arrivals '0 5 10 20 30 40 50 60'   # requests arrive over time (random if omitted)
+python3 main.py export --out outputs/disk_results.json       # all paths, totals and fairness as JSON
+```
+
+`--model realistic` uses seek time = 1 ms settle + 0.2 * sqrt(distance) instead of a flat ms per cylinder.
+Code: `modules/disk_extra.py`.
+
 ## Layout
 
 ```

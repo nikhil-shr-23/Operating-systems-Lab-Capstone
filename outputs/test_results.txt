@@ -22,15 +22,15 @@ test_analysis_writes_outputs (__main__.TestCLI) ... /Users/nikhilsharma/Library/
   ParserElement.enablePackrat()
 In /Users/nikhilsharma/Library/Python/3.9/lib/python/site-packages/matplotlib/mpl-data/stylelib/classic.mplstyle: 'parseString' deprecated - use 'parse_string'
 In /Users/nikhilsharma/Library/Python/3.9/lib/python/site-packages/matplotlib/mpl-data/stylelib/classic.mplstyle: 'resetCache' deprecated - use 'reset_cache'
-/Users/nikhilsharma/Documents/oslabb/osrm/tests/test_disk.py:203: ResourceWarning: unclosed file <_io.TextIOWrapper name='/var/folders/hx/qjfcw4jx22vfv_b32j732ygm0000gn/T/tmporiuu33g/analysis_report.md' mode='r' encoding='UTF-8'>
+/Users/nikhilsharma/Documents/oslabb/osrm/tests/test_disk.py:203: ResourceWarning: unclosed file <_io.TextIOWrapper name='/var/folders/hx/qjfcw4jx22vfv_b32j732ygm0000gn/T/tmpiwxw7u18/analysis_report.md' mode='r' encoding='UTF-8'>
   report = open(os.path.join(d, "analysis_report.md")).read()
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
 ok
 test_errors_do_not_traceback (__main__.TestCLI) ... ok
-test_gen_script (__main__.TestCLI) ... /Users/nikhilsharma/Documents/oslabb/osrm/tests/test_disk.py:192: ResourceWarning: unclosed file <_io.TextIOWrapper name='/var/folders/hx/qjfcw4jx22vfv_b32j732ygm0000gn/T/tmpf3r7x8xk/w.json' mode='r' encoding='UTF-8'>
+test_gen_script (__main__.TestCLI) ... /Users/nikhilsharma/Documents/oslabb/osrm/tests/test_disk.py:192: ResourceWarning: unclosed file <_io.TextIOWrapper name='/var/folders/hx/qjfcw4jx22vfv_b32j732ygm0000gn/T/tmpf2tksskn/w.json' mode='r' encoding='UTF-8'>
   self.assertEqual(open(path).read(), open(path + "2").read())     # same seed -> same file
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
-/Users/nikhilsharma/Documents/oslabb/osrm/tests/test_disk.py:192: ResourceWarning: unclosed file <_io.TextIOWrapper name='/var/folders/hx/qjfcw4jx22vfv_b32j732ygm0000gn/T/tmpf3r7x8xk/w.json2' mode='r' encoding='UTF-8'>
+/Users/nikhilsharma/Documents/oslabb/osrm/tests/test_disk.py:192: ResourceWarning: unclosed file <_io.TextIOWrapper name='/var/folders/hx/qjfcw4jx22vfv_b32j732ygm0000gn/T/tmpf2tksskn/w.json2' mode='r' encoding='UTF-8'>
   self.assertEqual(open(path).read(), open(path + "2").read())     # same seed -> same file
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
 ok
@@ -40,6 +40,12 @@ ResourceWarning: Enable tracemalloc to get the object allocation traceback
 ok
 test_simulate (__main__.TestCLI) ... ok
 test_single_algo_and_visual (__main__.TestCLI) ... ok
+test_export (__main__.TestExtras) ... /Users/nikhilsharma/Documents/oslabb/osrm/tests/test_disk.py:281: ResourceWarning: unclosed file <_io.TextIOWrapper name='/var/folders/hx/qjfcw4jx22vfv_b32j732ygm0000gn/T/tmp27qoe740/r.json' mode='r' encoding='UTF-8'>
+  self.assertEqual(len(json.load(open(path))["results"]), 6)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+ok
+test_fairness_and_models (__main__.TestExtras) ... ok
+test_online_matches_offline_when_all_arrive_at_zero (__main__.TestExtras) ... ok
 test_bad_input_reprompts (__main__.TestMenu) ... ok
 test_eof_is_graceful (__main__.TestMenu) ... ok
 test_exit_immediately (__main__.TestMenu) ... ok
@@ -54,6 +60,6 @@ test_json_loading (__main__.TestValidation) ... ok
 test_parsing (__main__.TestValidation) ... ok
 
 ----------------------------------------------------------------------
-Ran 32 tests in 1.802s
+Ran 35 tests in 1.692s
 
 OK
