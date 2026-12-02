@@ -1,163 +1,225 @@
-"""Developer tool: build docs/REPORT.pdf from the REAL outputs of a run.
+"""Developer tool: build docs/REPORT.pdf (disk scheduling simulator report) from real simulator output.
 
-Reads outputs/*.csv, *.png, test_results.txt and demo_trace.txt, writes docs/REPORT.html and prints it
-to PDF with headless Chrome.  Run `./run.sh test` and `./run.sh demo` first so every number is real.
+Run `./run.sh analyze` and `./run.sh test` first.  Needs matplotlib and Google Chrome (headless print).
 """
 import base64
 import csv
 import html
+import io
 import os
 import re
 import subprocess
 import sys
 
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT = os.path.join(BASE, "outputs")
-AUTHOR = "Nikhil Sharma | Roll No 2401010084 | B.Tech CSE (Core), Section C"
+sys.path.insert(0, BASE)
+os.environ.setdefault("OSRM_LOG_FILE", os.path.join(BASE, "logs", "report.log"))
+from modules import disk, disk_extra as dx                      # noqa: E402
+
+import matplotlib                                               # noqa: E402
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt                                 # noqa: E402
+
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+BLUE, BLACK, LIGHT = "#1f4e9c", "#111111", "#a9bfe3"
+Q, HEAD, SIZE = [98, 183, 37, 122, 14, 124, 65, 67], 53, 200
+ARR = "0 5 10 20 30 40 50 60"
 e = html.escape
 
 
-def read(name):
-    with open(os.path.join(OUT, name), encoding="utf-8") as fh:
-        return fh.read()
+def fig_png(fig):
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png", dpi=170, bbox_inches="tight")
+    plt.close(fig)
+    return base64.b64encode(buf.getvalue()).decode()
 
 
-def rows(name):
-    with open(os.path.join(OUT, name), newline="", encoding="utf-8") as fh:
-        r = list(csv.reader(fh))
-    return r[0], r[1:]
+def style(ax):
+    for s in ("top", "right"):
+        ax.spines[s].set_visible(False)
+    ax.tick_params(colors=BLACK, labelsize=8)
+    ax.grid(axis="y", color="#dddddd", lw=0.6)
+    ax.set_axisbelow(True)
 
 
-def tbl(headers, body):
+def figure(b64, caption, width="88%"):
+    return '<figure><img src="data:image/png;base64,%s" style="width:%s"><figcaption>%s</figcaption></figure>' % (
+        b64, width, e(caption))
+
+
+def tbl(headers, body, cls=""):
     h = "".join("<th>%s</th>" % e(str(x)) for x in headers)
     b = "".join("<tr>%s</tr>" % "".join("<td>%s</td>" % e(str(c)) for c in r) for r in body)
-    return "<table><thead><tr>%s</tr></thead><tbody>%s</tbody></table>" % (h, b)
+    return '<table class="%s"><thead><tr>%s</tr></thead><tbody>%s</tbody></table>' % (cls, h, b)
 
 
-def img(name, caption, width="92%"):
-    with open(os.path.join(OUT, name), "rb") as fh:
-        data = base64.b64encode(fh.read()).decode()
-    return ('<figure><img src="data:image/png;base64,%s" style="width:%s"><figcaption>%s</figcaption></figure>'
-            % (data, width, e(caption)))
+def sec(n, title, body):
+    return "<section><h2><span>%s</span> %s</h2>%s</section>" % (n, e(title), body)
 
 
-def section(n, title, body):
-    return "<section><h2>%s. %s</h2>%s</section>" % (n, e(title), body)
+def charts(results):
+    names = [r.algo for r in results]
+    fig, ax = plt.subplots(figsize=(6.4, 2.8))
+    best = min(r.total for r in results)
+    bars = ax.bar(names, [r.total for r in results], color=[BLUE if r.total == best else BLACK for r in results])
+    for b, r in zip(bars, results):
+        ax.text(b.get_x() + b.get_width() / 2, r.total + 8, r.total, ha="center", fontsize=8, color=BLACK)
+    ax.set_ylabel("Total head movement (cylinders)", fontsize=8)
+    style(ax)
+    bar = fig_png(fig)
+
+    fig, axes = plt.subplots(2, 3, figsize=(7.2, 4.6), sharex=True)
+    for ax, r in zip(axes.flat, results):
+        ys = list(range(len(r.path)))
+        ax.plot(r.path, ys, color=BLUE, lw=1.4, marker="o", ms=3, mfc=BLACK, mec=BLACK)
+        ax.invert_yaxis()
+        ax.set_title("%s  (%d)" % (r.algo, r.total), fontsize=9, color=BLACK)
+        ax.set_xlim(0, SIZE - 1)
+        ax.tick_params(labelsize=7)
+        ax.grid(color="#e3e3e3", lw=0.5)
+    fig.supxlabel("Cylinder", fontsize=8)
+    fig.supylabel("Service step", fontsize=8)
+    fig.tight_layout()
+    paths = fig_png(fig)
+
+    with open(os.path.join(BASE, "outputs", "random_experiment.csv"), newline="") as fh:
+        rows = list(csv.reader(fh))
+    xs = [int(h.split("=")[1]) for h in rows[0][1:]]
+    fig, ax = plt.subplots(figsize=(6.4, 3.0))
+    shades = ["#000000", "#1f4e9c", "#555555", "#5b84c4", "#888888", "#a9bfe3"]
+    for r, c, ls in zip(rows[1:], shades, ["-", "-", "--", "--", ":", ":"]):
+        ax.plot(xs, [float(v) for v in r[1:]], label=r[0], color=c, ls=ls, lw=1.6, marker="o", ms=3)
+    ax.set_xlabel("Queue length", fontsize=8)
+    ax.set_ylabel("Mean head movement", fontsize=8)
+    ax.legend(fontsize=7, ncol=3, frameon=False)
+    style(ax)
+    return bar, paths, fig_png(fig), rows
 
 
 def main():
-    for need in ("disk_head_movement.csv", "disk_head_movement.png", "disk_head_paths.png",
-                 "random_experiment.csv", "movement_vs_queue_length.png", "test_results.txt", "demo_trace.txt"):
-        if not os.path.exists(os.path.join(OUT, need)):
-            sys.exit("Missing outputs/%s - run ./run.sh test and ./run.sh demo first." % need)
+    results = disk.compare_disk(Q, HEAD, SIZE, "up", quiet=True)
+    fair = dx.compare_fairness(Q, HEAD, SIZE, "up", "linear")
+    real = dx.compare_fairness(Q, HEAD, SIZE, "up", "realistic")
+    timed = dx.parse_timed(Q, ARR, SIZE)
+    online = dx.compare_online(timed, HEAD, SIZE, "up")
+    bar, paths, line, exp = charts(results)
+    t = open(os.path.join(BASE, "outputs", "test_results.txt")).read()
+    n_tests = re.search(r"Ran (\d+) tests", t).group(1)
+    if "OK" not in t.splitlines()[-1]:
+        sys.exit("Tests are not passing; fix them before building the report.")
+    best = min(results, key=lambda r: r.total)
 
-    cmp_h, cmp_b = rows("disk_head_movement.csv")
-    cmp_rows = [[r[0], r[1], r[2], r[3], r[5]] for r in cmp_b]
-    exp_h, exp_b = rows("random_experiment.csv")
-    tests = read("test_results.txt")
-    n_tests = re.search(r"Ran (\d+) tests", tests).group(1)
-    ok = "OK" in tests.splitlines()[-1]
-    notes = [l[2:] for l in read("analysis_report.md").splitlines() if l.startswith("- ") and "cylinders" in l]
-    scan_trace = read("demo_trace.txt")
-    m = re.search(r"Head movement: SCAN.*?\n(.*?)\n\n", scan_trace, re.S)
-    visual = m.group(0).strip() if m else ""
+    cover = """<div class="cover"><h1>Project Report</h1>
+    <table class="bw"><tr><th>Name</th><td>Nikhil Sharma</td></tr>
+    <tr><th>Roll No</th><td>2401010084</td></tr>
+    <tr><th>Submitted to</th><td>Naseer Syed Ahmed Sir</td></tr>
+    <tr><th>Course Code</th><td>ENCS303</td></tr></table></div>"""
 
-    parts = []
-    parts.append("""<header><h1>Disk Scheduling Simulator</h1>
-      <p class="sub">Operating Systems Lab - design, implementation and analysis</p>
-      <p class="auth">%s</p></header>""" % e(AUTHOR))
+    algo = tbl(["Algorithm", "Idea", "Strength", "Weakness"], [
+        ["FCFS", "Serve in arrival order", "Fair, simple", "Long, zig-zag seeks"],
+        ["SSTF", "Nearest request next", "Lowest movement", "Can starve far requests"],
+        ["SCAN", "Sweep to disk edge, reverse", "No starvation", "Travels to the edge needlessly"],
+        ["C-SCAN", "Sweep one way, jump back", "Uniform waits", "Return jump counts as movement"],
+        ["LOOK", "SCAN, turn at last request", "Less travel than SCAN", "Edge cylinders wait longer"],
+        ["C-LOOK", "C-SCAN, jump to farthest request", "Uniform and efficient", "Slightly more complex"]])
+    main_t = tbl(["Algorithm", "Total movement", "Avg seek", "Head path"],
+                 [[r.algo, r.total, "%.2f" % r.avg_seek, " &rarr; ".join(map(str, r.path)).replace("&rarr;", "→")]
+                  for r in results])
+    fair_t = tbl(["Algorithm", "Mean wait (ms)", "Max wait (ms)", "Std dev", "Jain index", "Max wait, realistic (ms)"],
+                 [[f.algo, "%.1f" % f.mean, "%.1f" % f.worst, "%.1f" % f.stdev, "%.3f" % f.jain, "%.1f" % g.worst]
+                  for f, g in zip(fair, real)])
+    on_t = tbl(["Algorithm", "Movement", "Finish tick", "Mean wait", "Max wait", "Req / 100 ticks"],
+               [[r.algo, r.movement, r.end_time, "%.1f" % r.mean_wait, r.max_wait, "%.2f" % r.throughput]
+                for r in online])
+    exp_t = tbl(exp[0], exp[1:])
 
-    parts.append(section(1, "Objective", """
-      <p>The disk is the slowest part of a computer, and most of its access time is the <b>seek</b>: moving the
-      read/write head to the right cylinder. A disk-scheduling algorithm chooses the order in which pending
-      requests are served so that total head movement, and therefore waiting time, is reduced.</p>
-      <p>This project simulates six classic algorithms in Python, visualises how the head moves, compares them on a
-      given queue and on thousands of random queues, and reports the results automatically.</p>"""))
-
-    parts.append(section(2, "Algorithms and conventions", tbl(["Algorithm", "Rule"], [
-        ["FCFS", "Serve requests in arrival order. Fair, but ignores head position."],
-        ["SSTF", "Always serve the nearest request. Low movement, but distant requests can starve."],
-        ["SCAN", "Sweep to the disk edge, reverse, serving requests on the way (elevator)."],
-        ["C-SCAN", "Sweep one way to the edge, jump to the other edge, sweep again in the same direction."],
-        ["LOOK", "Like SCAN, but reverse at the last request instead of the disk edge."],
-        ["C-LOOK", "Like C-SCAN, but jump back to the farthest pending request instead of the edge."]]) + """
-      <p class="note">Conventions: total movement is the sum of |difference| between consecutive head positions.
-      The C-SCAN / C-LOOK return jump <b>is counted</b>. A request exactly at the head belongs to the current
-      direction.</p>"""))
-
-    parts.append(section(3, "Design", """
-      <p>Pure-logic core (<code>modules/disk.py</code>) with each algorithm producing the list of head positions it
-      visits; everything else is built on that path.</p>
-      <ul>
-        <li><b>main.py / run.sh</b> - interactive menu and sub-commands (<code>simulate, visual, analyze, gen, demo</code>).</li>
-        <li><b>disk.py</b> - algorithms, metrics (total, average seek, seek time, service order), random experiment.</li>
-        <li><b>validation.py</b> - every input is checked; problems raise a clear <code>ValidationError</code>, shown as
-            <code>Error: ...</code> with exit code 2, never a traceback.</li>
-        <li><b>reporting.py</b> - tables, ASCII head-movement visualiser, CSV, matplotlib charts (ASCII fallback),
-            automatic observations.</li>
-        <li><b>logger.py</b> - <code>logs/osrm.log</code> in the format <code>time | LEVEL | module | message</code>.</li>
-        <li><b>Bash</b> - <code>gen_requests.sh</code> (seeded random workload JSON), <code>sysinfo.sh</code>,
-            <code>log_summary.sh</code>, called from Python with <code>subprocess</code> and a timeout.</li>
-      </ul>"""))
-
-    parts.append(section(4, "Results on the textbook queue", """
-      <p>Queue <code>98 183 37 122 14 124 65 67</code>, head at 53, 200 cylinders (0-199), moving up,
-      1 ms per cylinder.</p>""" + tbl(["Algorithm", "Total movement", "Avg seek", "Seek ms", "Head path"], cmp_rows)
-        + img("disk_head_movement.png", "Figure 1 - Total head movement (lowest bar highlighted).", "70%")
-        + img("disk_head_paths.png", "Figure 2 - Head paths. Square = start, filled = served, hollow = turn/edge visit.")))
-
-    parts.append(section(5, "Step-by-step visualiser", """
-      <p>The terminal visualiser (<code>python3 main.py simulate --algo scan --visual</code>) draws the head position
-      for every move; <code>#</code> is a served request, <code>o</code> a turn-around or edge visit.</p>
-      <pre>%s</pre>""" % e(visual)))
-
-    parts.append(section(6, "Random-queue experiment", """
-      <p>For queue lengths of 5 to 80 requests, 200 random queues (and random head positions) are generated per
-      point with a fixed seed, and the mean total head movement is recorded for each algorithm.</p>"""
-        + tbl(exp_h, exp_b)
-        + img("movement_vs_queue_length.png", "Figure 3 - Mean head movement versus queue length.", "78%")))
-
-    parts.append(section(7, "Observations", "<ul>%s</ul>" % "".join("<li>%s</li>" % e(n) for n in notes) + """
-      <p>Overall: SSTF and LOOK give the lowest movement, but SSTF risks starvation; the circular variants cost more
-      movement in exchange for more uniform waiting; FCFS does not scale.</p>"""))
-
-    parts.append(section(8, "Testing", """
-      <p>%s unit tests were run (<code>./run.sh test</code>): result <b>%s</b>. They cover the textbook totals for
-      all six algorithms, exact head paths, service order, both directions, empty queues, boundary cylinders,
-      duplicates, a single-cylinder disk, LOOK never worse than SCAN, reproducible random experiments, input
-      validation, malformed JSON, CLI errors (no tracebacks), the Bash generator (same seed gives the same file),
-      menu re-prompting and end-of-input handling.</p>""" % (n_tests, "ALL PASSED" if ok else "FAILURES - see test_results.txt")))
-
-    parts.append(section(9, "Conclusion", """
-      <p>The simulator reproduces the known textbook results, makes the behaviour of each algorithm visible, and shows
-      the trade-off between total movement, fairness and starvation. Possible extensions: request arrival times,
-      starvation / maximum-wait metrics, and a graphical front end.</p>"""))
-
-    css = """
-    @page { size: A4; margin: 16mm 15mm; }
-    body { font: 10.5pt/1.45 -apple-system, "Helvetica Neue", Arial, sans-serif; color: #1c1c1a; }
-    header { border-bottom: 2px solid #4C78A8; margin-bottom: 14px; padding-bottom: 8px; }
-    h1 { font-size: 24pt; margin: 0; } .sub { color: #555; margin: 2px 0; } .auth { font-weight: 600; margin: 4px 0 0; }
-    h2 { font-size: 13.5pt; color: #2b5a8a; margin: 16px 0 6px; border-bottom: 1px solid #ddd; }
-    section { break-inside: auto; } figure { margin: 8px 0; text-align: center; break-inside: avoid; }
-    figcaption { font-size: 9pt; color: #555; } img { max-width: 100%; }
-    table { border-collapse: collapse; width: 100%; font-size: 9.2pt; margin: 6px 0; break-inside: avoid; }
-    th, td { border: 1px solid #ccc; padding: 3px 6px; text-align: left; } th { background: #eef3f8; }
-    pre { background: #f5f5f2; border: 1px solid #ddd; padding: 6px; font-size: 7.6pt; line-height: 1.25; overflow: hidden; }
-    code { background: #f0f0ec; padding: 0 3px; font-size: 9pt; } .note { color: #444; font-size: 9.5pt; }
-    """
-    doc = "<!doctype html><html><head><meta charset='utf-8'><title>Disk Scheduling Simulator - Report</title><style>%s</style></head><body>%s</body></html>" % (css, "".join(parts))
-    html_path = os.path.join(BASE, "docs", "REPORT.html")
-    pdf_path = os.path.join(BASE, "docs", "REPORT.pdf")
-    with open(html_path, "w", encoding="utf-8") as fh:
-        fh.write(doc)
-    if not os.path.exists(CHROME):
-        sys.exit("Chrome not found at %s; open docs/REPORT.html and print to PDF." % CHROME)
-    subprocess.run([CHROME, "--headless", "--disable-gpu", "--no-pdf-header-footer",
-                    "--print-to-pdf=" + pdf_path, "file://" + html_path],
-                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120, check=True)
-    print("Wrote", pdf_path)
+    body = [
+        sec(1, "Introduction", """<p>The disk is the slowest part of a computer: before any data can be read, the
+        read/write head must <b>seek</b> to the right cylinder. When many requests are queued, the order in which the
+        operating system serves them decides how far the head travels and how long each process waits. This project is
+        a Python simulator that implements six classic disk-scheduling algorithms, measures them, and visualises how the
+        head moves.</p><ul><li>Implement FCFS, SSTF, SCAN, C-SCAN, LOOK and C-LOOK.</li>
+        <li>Compare total head movement, average seek and seek time on any workload.</li>
+        <li>Go beyond totals: fairness (starvation), realistic seek times and requests that arrive over time.</li></ul>"""),
+        sec(2, "Algorithms", algo + "<p class=n>Conventions used: SCAN and C-SCAN go to the physical edge of the disk "
+            "before turning; LOOK and C-LOOK stop at the last request; return jumps are counted as head movement; a "
+            "request exactly at the head belongs to the current direction.</p>"),
+        sec(3, "Design and implementation", """<p>The program is written in Python using only the standard library
+        (matplotlib is optional, for charts). Each algorithm builds the <i>path</i> of cylinders the head visits; total
+        movement is the sum of absolute differences along that path.</p>""" + tbl(["Component", "Role"], [
+            ["modules/disk.py", "The six algorithms, result type, random experiment"],
+            ["modules/disk_extra.py", "Seek-time models, fairness metrics, online simulation, JSON export"],
+            ["modules/validation.py", "Input checking with friendly error messages"],
+            ["modules/reporting.py", "Tables, ASCII head visualiser, CSV, charts, analysis report"],
+            ["scripts/*.sh", "Bash helpers (random workloads, system info, log summary) called via subprocess"],
+            ["main.py / run.sh", "Interactive menu and command-line interface"],
+            ["tests/test_disk.py", "%s unit tests" % n_tests]])),
+        sec(4, "Worked example", """<p>Queue <code>98 183 37 122 14 124 65 67</code>, head at 53, disk of 200 cylinders,
+        initial direction up. This is the standard textbook workload.</p>""" + main_t +
+            figure(bar, "Total head movement per algorithm (best highlighted in blue).") +
+            figure(paths, "Head path of each algorithm: cylinder on the x-axis, service step downward.", "96%") +
+            "<p>%s needs only %d cylinders against %d for FCFS, a reduction of %.0f%%.</p>" % (
+                best.algo, best.total, results[0].total, 100 * (1 - best.total / results[0].total))),
+        sec(5, "Additional features", """<h3>5.1 Fairness and seek-time models</h3>
+        <p>All requests are queued at t = 0 and each request's waiting time is recorded. A large maximum wait signals
+        starvation risk; <b>Jain's index</b> (1.0 = perfectly even) summarises how evenly waits are spread. The
+        <i>realistic</i> model uses seek time = 1 ms settle + 0.2·&radic;distance instead of a flat 1 ms per cylinder, so many short
+        seeks cost relatively more.</p>""" + fair_t + """<h3>5.2 Online simulation</h3>
+        <p>Requests arrive over time (arrival ticks <code>%s</code>); the head moves one cylinder per tick and may
+        only use requests that have already arrived. When every request arrives at t = 0 the results match the offline
+        totals, which is verified by a test.</p>""" % ARR + on_t + """<h3>5.3 Export and tooling</h3>
+        <p>Every result can be exported to JSON (<code>main.py export</code>), and random workloads are generated by a
+        seeded Bash script so experiments are repeatable.</p>"""),
+        sec(6, "Random-workload experiment", """<p>Mean total head movement over 200 random queues per point (seeded), for
+        queue lengths 5 to 80 on a 200-cylinder disk.</p>""" + exp_t +
+            figure(line, "Mean head movement versus queue length.")),
+        sec(7, "Testing", "<p>%s unit tests pass. They cover the textbook totals for all six algorithms in both "
+            "directions, edge cases (empty queue, duplicates, requests at the head or disk edge), input validation, "
+            "the Bash integration, and the new fairness, online and export features.</p>" % n_tests),
+        sec(8, "Observations and conclusion", """<ul>
+        <li><b>SSTF</b> gives the lowest movement and the lowest maximum wait on this workload, and stays flat as the queue
+        grows; its weakness is that a steady stream of nearby requests can starve a distant one.</li>
+        <li><b>FCFS</b> has the most even waits (highest Jain index) yet its movement grows almost linearly with queue length.</li>
+        <li><b>LOOK / C-LOOK</b> always move less than SCAN / C-SCAN because they do not visit empty edges.</li>
+        <li>As the queue grows, SCAN-family movement flattens towards one or two sweeps of the disk, and unlike SSTF they
+        guarantee every request is eventually served, so they suit heavily loaded systems.</li>
+        <li>No single algorithm wins on every measure: the choice trades throughput against fairness.</li></ul>
+        <p>The simulator makes these trade-offs measurable and visible rather than just theoretical.</p>"""),
+        sec(9, "How to run", tbl(["Command", "Purpose"], [
+            ["./run.sh menu", "Interactive menu"], ["./run.sh demo", "Run everything non-interactively"],
+            ["./run.sh analyze", "Tables, CSVs, charts, analysis report"], ["./run.sh test", "Run the unit tests"],
+            ["python3 main.py fairness", "Fairness metrics"], ["python3 main.py online", "Timed-arrival simulation"],
+            ["python3 main.py export", "Save results as JSON"]])),
+    ]
+    css = """@page { size: A4; margin: 16mm 15mm; }
+    body { font: 10.5pt/1.5 "Helvetica Neue", Arial, sans-serif; color: #111; }
+    .cover { height: 255mm; display: flex; flex-direction: column; justify-content: center; page-break-after: always; }
+    .cover h1 { font: 600 22pt Georgia, serif; text-align: center; margin: 0 0 18mm; letter-spacing: .5px; }
+    table.bw { width: 80%; margin: 0 auto; border: 1.5px solid #000; font-size: 13pt; }
+    table.bw th, table.bw td { border: 1.5px solid #000; padding: 11px 16px; background: #fff; color: #000; }
+    table.bw th { width: 38%; text-align: left; }
+    .head { border-bottom: 3px solid #1f4e9c; padding-bottom: 6px; margin-bottom: 10px; }
+    .head b { font-size: 18pt; } .head small { color: #1f4e9c; display: block; }
+    h2 { font-size: 14pt; color: #111; margin: 18px 0 6px; border-bottom: 1.5px solid #1f4e9c; padding-bottom: 2px; }
+    h2 span { color: #fff; background: #1f4e9c; padding: 0 7px; border-radius: 3px; margin-right: 6px; }
+    h3 { font-size: 11pt; color: #1f4e9c; margin: 12px 0 4px; }
+    table { border-collapse: collapse; width: 100%; font-size: 9pt; margin: 8px 0; break-inside: avoid; }
+    table:not(.bw) th { background: #1f4e9c; color: #fff; text-align: left; padding: 4px 7px; }
+    table:not(.bw) td { padding: 3px 7px; border-bottom: 1px solid #c9d4e8; }
+    table:not(.bw) tr:nth-child(even) td { background: #f1f5fb; }
+    figure { margin: 8px 0; text-align: center; break-inside: avoid; }
+    figcaption { font-size: 8.5pt; color: #444; } code { background: #eef2f9; padding: 0 3px; font-size: 9pt; }
+    .n { font-size: 9.5pt; color: #333; } section { break-inside: auto; } li { margin: 2px 0; }
+    .rule { color: #1f4e9c; }"""
+    head = '<div class="head"><b>Disk Scheduling Simulator</b><small>ENCS303 &middot; Nikhil Sharma &middot; 2401010084</small></div>'
+    doc = "<!doctype html><meta charset=utf-8><title>Disk Scheduling Simulator Report</title><style>%s</style>%s%s%s" % (
+        css, cover, head, "".join(body))
+    src = os.path.join(BASE, "docs", "REPORT.html")
+    pdf = os.path.join(BASE, "docs", "REPORT.pdf")
+    open(src, "w", encoding="utf-8").write(doc)
+    subprocess.run([CHROME, "--headless", "--disable-gpu", "--no-pdf-header-footer", "--print-to-pdf=" + pdf,
+                    "file://" + src], check=True, capture_output=True)
+    print("Wrote", pdf)
 
 
 if __name__ == "__main__":

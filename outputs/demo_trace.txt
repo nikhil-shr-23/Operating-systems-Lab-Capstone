@@ -2,7 +2,7 @@
  Disk Scheduling Simulator
  Nikhil Sharma | Roll No 2401010084 | B.Tech CSE (Core), Section C
 ==========================================================================
-Demo run started 2026-12-02 09:41:19
+Demo run started 2026-12-02 09:49:57
 
 Textbook check: queue 98 183 37 122 14 124 65 67, head 53 (expected SCAN = 331)
 -------------------------------------------------------------------------------
@@ -223,40 +223,42 @@ Files written
 Bash integration: system snapshot (sysinfo.sh)
 ----------------------------------------------
 
-=== System snapshot (2026-12-02 09:41:21) ===
+=== System snapshot (2026-12-02 09:49:58) ===
 OS            : Darwin 24.0.0 (arm64)
 CPU cores     : 8
 Total memory  : 8192 MB
-Disk (/)      : 228Gi total, 9.9Gi used, 12Gi free (47% used)
-Process count : 569
+Disk (/)      : 228Gi total, 9.9Gi used, 12Gi free (45% used)
+Process count : 562
 Top 5 processes by CPU%:
   PID        %CPU   %MEM  COMMAND
-  5110       96.1    0.8  Python
-  377        16.6    0.5  WindowServer
-  824        11.3    3.0  Google Chrome
-  617        10.5    0.3  fileproviderd
-  539        10.4    0.4  mds_stores
+  5883      100.0    0.9  Python
+  617        14.2    0.3  fileproviderd
+  377         4.9    0.5  WindowServer
+  612         3.6    0.3  bird
+  336         3.3    0.3  mds
 
 Bash integration: log summary (log_summary.sh)
 ----------------------------------------------
 
 === Log summary: /Users/nikhilsharma/Documents/oslabb/osrm/logs/osrm.log ===
-Total records : 114
+Total records : 186
 
 By level:
-  INFO       114
+  INFO       186
 
 By module:
-  bashtools    9
-  disk         81
-  main         6
-  reporting    18
+  bashtools    12
+  disk         113
+  disk_extra   18
+  main         13
+  reporting    30
 
 Level x module:
-  bashtools INFO         9
-  disk INFO              81
-  main INFO              6
-  reporting INFO         18
+  bashtools INFO         12
+  disk INFO              113
+  disk_extra INFO        18
+  main INFO              13
+  reporting INFO         30
 
 Last 5 WARNING/ERROR records:
 
